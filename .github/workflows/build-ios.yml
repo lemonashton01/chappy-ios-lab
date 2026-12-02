@@ -1,0 +1,44 @@
+name: Build Chappy Lab IPA
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile for physical iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          APP=Payload/ChappyLab.app
+          mkdir -p "$APP"
+          cp Info.plist "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :DTPlatformName string iphoneos" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :DTSDKName string iphoneos$SDK_VERSION" "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -parse-as-library -O -module-name ChappyLab ChappyLab.swift -o "$APP/ChappyLab"
+          file "$APP/ChappyLab"
+          xcrun vtool -show-build "$APP/ChappyLab"
+          test -x "$APP/ChappyLab"
+          codesign --force --sign - "$APP"
+          zip -qry ChappyLab-v0.0.1.ipa Payload
+          unzip -t ChappyLab-v0.0.1.ipa
+          shasum -a 256 ChappyLab-v0.0.1.ipa
+      - name: Upload re-signable IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChappyLab-v0.0.1
+          path: ChappyLab-v0.0.1.ipa
+          if-no-files-found: error
+          retention-days: 7
